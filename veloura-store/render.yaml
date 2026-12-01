@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: veloura-store
+    runtime: node
+    plan: starter            # a disk needs a paid plan; see README for the free option
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/products
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ADMIN_EMAIL
+        value: admin@veloura.com
+      - key: ADMIN_PASSWORD
+        sync: false           # you type this in the Render dashboard
+      - key: CLIENT_URL
+        sync: false           # e.g. https://veloura-store.onrender.com
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: DB_PATH
+        value: /var/data/veloura.db
+    disk:
+      name: veloura-data
+      mountPath: /var/data
+      sizeGB: 1

@@ -1,0 +1,263 @@
+import 'dotenv/config'
+import express from 'express'
+import bcrypt from 'bcryptjs'
+import path from 'node:path'
+import fs from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import db from './db.js'
+import './seed.js' // creates the 20 launch products and the admin account on the first run
+import { sign, requireCustomer, requireAdmin } from './auth.js'
+import { slugify, orderNumber, SHIPPING_FEE, CATEGORIES, STATUSES } from './util.js'
+
+const app = express()
+app.use(express.json({ limit: '100kb' }))
+
+const CLIENT_URL = (process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/+$/, '')
+const bad = (res, msg, code = 400) => res.status(code).json({ error: msg })
+const str = (v) => (typeof v === 'string' ? v.trim() : '')
+
+// ---------- helpers ----------
+const productOut = (p) => ({ ...p, options: JSON.parse(p.options), images: JSON.parse(p.images) })
+const customerOut = ({ password_hash, ...c }) => c
+
+function loadOrder(id) {
+  const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(id)
+  if (!o) return null
+  o.number = orderNumber(o.id)
+  o.items = db.prepare('SELECT product_id, product_name, size, quantity, price FROM order_items WHERE order_id = ?').all(id)
+  return o
+}
+
+// ---------- public: products ----------
+app.get('/api/products', (req, res) => {
+  const { category, gender, q, sort } = req.query
+  const where = [], args = []
+  if (category) { where.push('category = ?'); args.push(category) }
+  if (gender) { where.push('gender = ?'); args.push(gender) }
+  if (q) { where.push('name LIKE ?'); args.push(`%${q}%`) }
+  const order = sort === 'low' ? 'price ASC, id' : sort === 'high' ? 'price DESC, id' : 'id'
+  const rows = db.prepare(`SELECT * FROM products ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY ${order}`).all(...args)
+  res.json(rows.map(productOut))
+})
+
+app.get('/api/products/:slug', (req, res) => {
+  const p = db.prepare('SELECT * FROM products WHERE slug = ?').get(req.params.slug)
+  p ? res.json(productOut(p)) : bad(res, 'Product not found.', 404)
+})
+
+// ---------- customers: sign-up / sign-in ----------
+app.post('/api/auth/register', (req, res) => {
+  const full_name = str(req.body.fullName), phone = str(req.body.phone), email = str(req.body.email).toLowerCase()
+  const address = str(req.body.address), password = String(req.body.password || '')
+  if (!full_name || !phone || !email || !address) return bad(res, 'Please fill in every field.')
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return bad(res, 'Enter a valid email address.')
+  if (!/^[0-9+\-\s]{8,15}$/.test(phone)) return bad(res, 'Enter a valid phone number.')
+  if (password.length < 8) return bad(res, 'Password must be at least 8 characters.')
+  if (db.prepare('SELECT id FROM customers WHERE email = ?').get(email)) return bad(res, 'That email is already registered. Try signing in.', 409)
+  const info = db.prepare('INSERT INTO customers (full_name, phone, email, address, password_hash) VALUES (?,?,?,?,?)')
+    .run(full_name, phone, email, address, bcrypt.hashSync(password, 10))
+  const c = db.prepare('SELECT * FROM customers WHERE id = ?').get(info.lastInsertRowid)
+  res.status(201).json({ token: sign({ role: 'customer', id: c.id }), customer: customerOut(c) })
+})
+
+app.post('/api/auth/login', (req, res) => {
+  const c = db.prepare('SELECT * FROM customers WHERE email = ?').get(str(req.body.email).toLowerCase())
+  if (!c || !bcrypt.compareSync(String(req.body.password || ''), c.password_hash)) return bad(res, 'Wrong email or password.', 401)
+  res.json({ token: sign({ role: 'customer', id: c.id }), customer: customerOut(c) })
+})
+
+app.get('/api/auth/me', requireCustomer, (req, res) => {
+  const c = db.prepare('SELECT * FROM customers WHERE id = ?').get(req.user.id)
+  c ? res.json(customerOut(c)) : bad(res, 'Please sign in.', 401)
+})
+
+// ---------- stripe (optional, test mode) ----------
+let stripe = null
+if (process.env.STRIPE_SECRET_KEY) {
+  const { default: Stripe } = await import('stripe')
+  stripe = new Stripe(process.env.STRIPE_SECRET_KEY)
+  console.log('Stripe is on (use test keys only while building).')
+}
+
+// ---------- orders (signed-in customers) ----------
+app.post('/api/orders', requireCustomer, async (req, res) => {
+  const items = Array.isArray(req.body.items) ? req.body.items : []
+  if (!items.length) return bad(res, 'Your bag is empty.')
+  const customer = db.prepare('SELECT * FROM customers WHERE id = ?').get(req.user.id)
+  if (!customer) return bad(res, 'Please sign in.', 401)
+
+  let orderId
+  try {
+    orderId = db.transaction(() => {
+      const lines = []
+      for (const it of items) {
+        const qty = Number(it.quantity)
+        const p = db.prepare('SELECT * FROM products WHERE id = ?').get(Number(it.productId))
+        if (!p) throw new Error('A product in your bag no longer exists.')
+        if (!Number.isInteger(qty) || qty < 1) throw new Error('Invalid quantity.')
+        const options = JSON.parse(p.options)
+        const size = str(it.size)
+        if (options.length && !options.includes(size)) throw new Error(`Choose a size for ${p.name}.`)
+        lines.push({ p, size: options.length ? size : '', qty })
+      }
+      // stock is per product (all sizes together)
+      const wanted = new Map()
+      for (const l of lines) wanted.set(l.p.id, (wanted.get(l.p.id) || 0) + l.qty)
+      for (const [id, qty] of wanted) {
+        const p = db.prepare('SELECT name, stock FROM products WHERE id = ?').get(id)
+        if (p.stock < qty) throw new Error(p.stock === 0 ? `${p.name} is sold out.` : `Only ${p.stock} of ${p.name} left.`)
+      }
+      const subtotal = lines.reduce((n, l) => n + l.p.price * l.qty, 0)
+      const info = db.prepare(`INSERT INTO orders (customer_id, subtotal, shipping, total, ship_name, ship_phone, ship_address)
+        VALUES (?,?,?,?,?,?,?)`).run(customer.id, subtotal, SHIPPING_FEE, subtotal + SHIPPING_FEE, customer.full_name, customer.phone, customer.address)
+      const insItem = db.prepare('INSERT INTO order_items (order_id, product_id, product_name, size, quantity, price) VALUES (?,?,?,?,?,?)')
+      for (const l of lines) insItem.run(info.lastInsertRowid, l.p.id, l.p.name, l.size, l.qty, l.p.price)
+      for (const [id, qty] of wanted) db.prepare('UPDATE products SET stock = stock - ? WHERE id = ?').run(qty, id)
+      return info.lastInsertRowid
+    })()
+  } catch (e) {
+    return bad(res, e.message)
+  }
+
+  const order = loadOrder(orderId)
+  let checkoutUrl = null
+  if (stripe && req.body.payOnline) {
+    try {
+      const session = await stripe.checkout.sessions.create({
+        mode: 'payment',
+        customer_email: customer.email,
+        line_items: [
+          ...order.items.map((i) => ({
+            quantity: i.quantity,
+            price_data: { currency: 'myr', unit_amount: Math.round(i.price * 100), product_data: { name: i.size ? `${i.product_name} (${i.size})` : i.product_name } },
+          })),
+          { quantity: 1, price_data: { currency: 'myr', unit_amount: SHIPPING_FEE * 100, product_data: { name: 'Shipping' } } },
+        ],
+        success_url: `${CLIENT_URL}/order/${order.id}?session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${CLIENT_URL}/order/${order.id}`,
+      })
+      db.prepare('UPDATE orders SET stripe_session_id = ? WHERE id = ?').run(session.id, order.id)
+      checkoutUrl = session.url
+    } catch (e) {
+      console.error('Stripe error:', e.message) // the order still exists as "pending"
+    }
+  }
+  res.status(201).json({ order, checkoutUrl })
+})
+
+app.get('/api/orders/mine', requireCustomer, (req, res) => {
+  const ids = db.prepare('SELECT id FROM orders WHERE customer_id = ? ORDER BY id DESC').all(req.user.id)
+  res.json(ids.map(({ id }) => loadOrder(id)))
+})
+
+app.get('/api/orders/:id', requireCustomer, async (req, res) => {
+  let order = loadOrder(Number(req.params.id))
+  if (!order || order.customer_id !== req.user.id) return bad(res, 'Order not found.', 404)
+  // Coming back from Stripe: confirm the test payment and mark the order paid
+  const sid = str(req.query.session_id)
+  if (stripe && sid && sid === order.stripe_session_id && order.status === 'pending') {
+    try {
+      const session = await stripe.checkout.sessions.retrieve(sid)
+      if (session.payment_status === 'paid') {
+        db.prepare("UPDATE orders SET status = 'paid' WHERE id = ?").run(order.id)
+        order = loadOrder(order.id)
+      }
+    } catch (e) { console.error('Stripe error:', e.message) }
+  }
+  res.json(order)
+})
+
+// ---------- admin ----------
+app.post('/api/admin/login', (req, res) => {
+  const a = db.prepare('SELECT * FROM admins WHERE email = ?').get(str(req.body.email).toLowerCase())
+  if (!a || !bcrypt.compareSync(String(req.body.password || ''), a.password_hash)) return bad(res, 'Wrong email or password.', 401)
+  res.json({ token: sign({ role: 'admin', id: a.id }), email: a.email })
+})
+
+function readProduct(body) {
+  const name = str(body.name), category = str(body.category)
+  const price = Number(body.price), stock = Number(body.stock)
+  const gender = ['perfume', 't-shirts'].includes(category) ? str(body.gender) || null : null
+  const list = (v) => (Array.isArray(v) ? v : String(v || '').split(',')).map((s) => String(s).trim()).filter(Boolean)
+  if (!name) return { error: 'Name is required.' }
+  if (!CATEGORIES.includes(category)) return { error: 'Pick a category.' }
+  if (gender && !['men', 'women'].includes(gender)) return { error: 'Gender must be men or women.' }
+  if (!Number.isFinite(price) || price < 0) return { error: 'Enter a valid price.' }
+  if (!Number.isInteger(stock) || stock < 0) return { error: 'Stock must be a whole number.' }
+  return { value: { name, category, gender, price, stock, options: JSON.stringify(list(body.options)), images: JSON.stringify(list(body.images)), description: str(body.description) } }
+}
+
+function uniqueSlug(name, ignoreId = 0) {
+  const base = slugify(name) || 'product'
+  let slug = base, n = 2
+  while (db.prepare('SELECT id FROM products WHERE slug = ? AND id != ?').get(slug, ignoreId)) slug = `${base}-${n++}`
+  return slug
+}
+
+app.get('/api/admin/products', requireAdmin, (req, res) => {
+  res.json(db.prepare('SELECT * FROM products ORDER BY id').all().map(productOut))
+})
+
+app.post('/api/admin/products', requireAdmin, (req, res) => {
+  const { error, value } = readProduct(req.body)
+  if (error) return bad(res, error)
+  const info = db.prepare(`INSERT INTO products (name, slug, price, category, gender, options, images, description, stock)
+    VALUES (@name, @slug, @price, @category, @gender, @options, @images, @description, @stock)`).run({ ...value, slug: uniqueSlug(value.name) })
+  res.status(201).json(productOut(db.prepare('SELECT * FROM products WHERE id = ?').get(info.lastInsertRowid)))
+})
+
+app.put('/api/admin/products/:id', requireAdmin, (req, res) => {
+  const id = Number(req.params.id)
+  if (!db.prepare('SELECT id FROM products WHERE id = ?').get(id)) return bad(res, 'Product not found.', 404)
+  const { error, value } = readProduct(req.body)
+  if (error) return bad(res, error)
+  db.prepare(`UPDATE products SET name=@name, slug=@slug, price=@price, category=@category, gender=@gender,
+    options=@options, images=@images, description=@description, stock=@stock WHERE id=@id`).run({ ...value, id, slug: uniqueSlug(value.name, id) })
+  res.json(productOut(db.prepare('SELECT * FROM products WHERE id = ?').get(id)))
+})
+
+app.delete('/api/admin/products/:id', requireAdmin, (req, res) => {
+  db.prepare('DELETE FROM products WHERE id = ?').run(Number(req.params.id))
+  res.json({ ok: true })
+})
+
+app.get('/api/admin/orders', requireAdmin, (req, res) => {
+  const rows = db.prepare(`SELECT o.id, c.full_name AS customer, c.email FROM orders o JOIN customers c ON c.id = o.customer_id ORDER BY o.id DESC`).all()
+  res.json(rows.map((r) => ({ ...loadOrder(r.id), customer: r.customer, email: r.email })))
+})
+
+app.put('/api/admin/orders/:id/status', requireAdmin, (req, res) => {
+  const status = str(req.body.status)
+  if (!STATUSES.includes(status)) return bad(res, 'Unknown status.')
+  const id = Number(req.params.id)
+  const order = db.prepare('SELECT status FROM orders WHERE id = ?').get(id)
+  if (!order) return bad(res, 'Order not found.', 404)
+  db.transaction(() => {
+    // cancelling an order puts its items back in stock (and un-cancelling takes them out again)
+    if (status === 'cancelled' && order.status !== 'cancelled')
+      for (const i of db.prepare('SELECT product_id, quantity FROM order_items WHERE order_id = ?').all(id))
+        db.prepare('UPDATE products SET stock = stock + ? WHERE id = ?').run(i.quantity, i.product_id)
+    if (order.status === 'cancelled' && status !== 'cancelled')
+      for (const i of db.prepare('SELECT product_id, quantity FROM order_items WHERE order_id = ?').all(id))
+        db.prepare('UPDATE products SET stock = MAX(0, stock - ?) WHERE id = ?').run(i.quantity, i.product_id)
+    db.prepare('UPDATE orders SET status = ? WHERE id = ?').run(status, id)
+  })()
+  res.json(loadOrder(id))
+})
+
+app.get('/api/admin/customers', requireAdmin, (req, res) => {
+  const rows = db.prepare(`SELECT c.*, (SELECT COUNT(*) FROM orders o WHERE o.customer_id = c.id) AS order_count FROM customers c ORDER BY c.id DESC`).all()
+  res.json(rows.map(customerOut))
+})
+
+app.use('/api', (req, res) => bad(res, 'Not found.', 404))
+
+// ---------- production: serve the built React app ----------
+const dist = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist')
+if (fs.existsSync(dist)) {
+  app.use(express.static(dist))
+  app.get('*', (req, res) => res.sendFile(path.join(dist, 'index.html')))
+}
+
+const PORT = process.env.PORT || 4000
+app.listen(PORT, '0.0.0.0', () => console.log(`Veloura server running on port ${PORT}`))
