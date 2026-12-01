@@ -28,6 +28,16 @@ function loadOrder(id) {
   return o
 }
 
+// ---------- health check (shows which code version is live; never shows passwords) ----------
+app.get('/api/health', (req, res) => res.json({
+  ok: true,
+  version: 'admin-sync-v2',
+  adminEmailSet: Boolean(process.env.ADMIN_EMAIL),
+  adminPasswordSet: Boolean(process.env.ADMIN_PASSWORD),
+  adminPasswordLength: String(process.env.ADMIN_PASSWORD || '').trim().length,
+  adminCount: db.prepare('SELECT COUNT(*) AS n FROM admins').get().n,
+}))
+
 // ---------- public: products ----------
 app.get('/api/products', (req, res) => {
   const { category, gender, q, sort } = req.query
@@ -170,7 +180,7 @@ app.get('/api/orders/:id', requireCustomer, async (req, res) => {
 // ---------- admin ----------
 app.post('/api/admin/login', (req, res) => {
   const a = db.prepare('SELECT * FROM admins WHERE email = ?').get(str(req.body.email).toLowerCase())
-  if (!a || !bcrypt.compareSync(String(req.body.password || ''), a.password_hash)) return bad(res, 'Wrong email or password.', 401)
+  if (!a || !bcrypt.compareSync(String(req.body.password || '').trim(), a.password_hash)) return bad(res, 'Wrong email or password.', 401)
   res.json({ token: sign({ role: 'admin', id: a.id }), email: a.email })
 })
 
