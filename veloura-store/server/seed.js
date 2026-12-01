@@ -66,9 +66,14 @@ if (db.prepare('SELECT COUNT(*) AS n FROM products').get().n === 0) {
   console.log(`Seeded ${catalog.length} products.`)
 }
 
-const email = (process.env.ADMIN_EMAIL || 'admin@veloura.com').toLowerCase()
-const password = process.env.ADMIN_PASSWORD || 'ChangeMe123!'
-if (!db.prepare('SELECT id FROM admins WHERE email = ?').get(email)) {
-  db.prepare('INSERT INTO admins (email, password_hash) VALUES (?, ?)').run(email, bcrypt.hashSync(password, 10))
-  console.log(`Admin account created: ${email}`)
-}
+// Admin account: always kept in sync with ADMIN_EMAIL / ADMIN_PASSWORD (so changing them on Render really works).
+// ADMIN_USERNAME is accepted too, in case an old .env used that name.
+const email = String(process.env.ADMIN_EMAIL || process.env.ADMIN_USERNAME || process.env.ADMIN_Username || 'admin@veloura.com').trim().toLowerCase()
+const password = String(process.env.ADMIN_PASSWORD || 'ChangeMe123!').trim()
+db.transaction(() => {
+  db.prepare('DELETE FROM admins WHERE email != ?').run(email)
+  const hash = bcrypt.hashSync(password, 10)
+  if (db.prepare('SELECT id FROM admins WHERE email = ?').get(email)) db.prepare('UPDATE admins SET password_hash = ? WHERE email = ?').run(hash, email)
+  else db.prepare('INSERT INTO admins (email, password_hash) VALUES (?, ?)').run(email, hash)
+})()
+console.log(`Admin login ready. Username: ${email} (password comes from ADMIN_PASSWORD${process.env.ADMIN_PASSWORD ? '' : ' - NOT SET, using default ChangeMe123!'})`)
