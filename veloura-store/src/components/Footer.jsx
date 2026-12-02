@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Instagram, Facebook, Youtube, Plus } from 'lucide-react'
+import { api } from '../api'
 
 const info = {
   'Shipping & returns': 'Flat RM 8.00 shipping across Malaysia. Delivery takes 2-4 working days. Unopened items can be returned within 7 days.',
@@ -10,11 +11,13 @@ const info = {
 export default function Footer() {
   const [email, setEmail] = useState('')
   const [msg, setMsg] = useState(null)
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault()
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setMsg({ ok: false, t: 'Enter a valid email address.' })
-    // Newsletter sign-up is not stored yet (not part of Version 1).
-    setMsg({ ok: true, t: 'Thank you, you are on the list.' }); setEmail('')
+    try {
+      await api('/subscribe', { method: 'POST', body: { email } })
+      setMsg({ ok: true, t: 'Thank you, you are on the list.' }); setEmail('')
+    } catch (err) { setMsg({ ok: false, t: err.message }) }
   }
   return (
     <footer className="mt-24 border-t border-neutral-200 bg-stone-50">

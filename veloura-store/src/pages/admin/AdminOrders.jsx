@@ -18,11 +18,11 @@ export default function AdminOrders() {
   return (
     <>
       <div className="flex items-center justify-between gap-4">
-        <h1 className="text-2xl font-medium">Orders <span className="text-base font-normal text-neutral-500">({data?.length ?? 0})</span></h1>
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search orders" aria-label="Search orders" className="w-64 border border-neutral-300 bg-white px-3 py-2 text-sm" />
+        <h1 className="text-3xl font-semibold">Orders <span className="text-base font-normal text-neutral-500">({data?.length ?? 0})</span></h1>
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search orders" aria-label="Search orders" className="w-64 rounded-full border border-neutral-300 bg-white px-4 py-2 text-sm text-black" />
       </div>
       {(error || msg) && <p className="mt-4 text-red-600" role="alert">{error || msg}</p>}
-      <div className="mt-6 overflow-x-auto bg-white">
+      <div className="mt-6 overflow-x-auto rounded-3xl border border-neutral-200 bg-white text-black">
         <table className="w-full text-left text-sm">
           <thead className="border-b border-neutral-200 text-neutral-500"><tr>{['Order', 'Date', 'Customer', 'Items', 'Total', 'Status'].map((h) => <th key={h} className="px-4 py-3 font-medium">{h}</th>)}</tr></thead>
           <tbody>

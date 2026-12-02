@@ -82,6 +82,19 @@ app.get('/api/auth/me', requireCustomer, (req, res) => {
   c ? res.json(customerOut(c)) : bad(res, 'Please sign in.', 401)
 })
 
+// ---------- newsletter: anyone can subscribe with just an email ----------
+const subscribeHits = new Map() // very small rate limit: 10 per minute per address
+app.post('/api/subscribe', (req, res) => {
+  const ip = req.ip || 'x', now = Date.now()
+  const hits = (subscribeHits.get(ip) || []).filter((t) => now - t < 60000)
+  if (hits.length >= 10) return bad(res, 'Too many tries. Please wait a minute.', 429)
+  subscribeHits.set(ip, [...hits, now])
+  const email = str(req.body.email).toLowerCase()
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200) return bad(res, 'Enter a valid email address.')
+  db.prepare('INSERT OR IGNORE INTO subscribers (email) VALUES (?)').run(email)
+  res.status(201).json({ ok: true })
+})
+
 // ---------- stripe (optional, test mode) ----------
 let stripe = null
 if (process.env.STRIPE_SECRET_KEY) {
@@ -257,9 +270,82 @@ app.put('/api/admin/orders/:id/status', requireAdmin, (req, res) => {
   res.json(loadOrder(id))
 })
 
+// Customers = only people who have placed at least one order.
 app.get('/api/admin/customers', requireAdmin, (req, res) => {
-  const rows = db.prepare(`SELECT c.*, (SELECT COUNT(*) FROM orders o WHERE o.customer_id = c.id) AS order_count FROM customers c ORDER BY c.id DESC`).all()
+  const rows = db.prepare(`SELECT c.*, COUNT(o.id) AS order_count,
+      COALESCE(SUM(CASE WHEN o.status != 'cancelled' THEN o.total END), 0) AS total_spent,
+      MAX(o.created_at) AS last_order
+    FROM customers c JOIN orders o ON o.customer_id = c.id GROUP BY c.id ORDER BY last_order DESC`).all()
   res.json(rows.map(customerOut))
+})
+
+// Subscribers page = people who have NOT ordered yet:
+//   "subscriber" = signed up to the newsletter only (no account)
+//   "member"     = has a store account but no order yet
+function subscriberRows() {
+  const members = db.prepare(`SELECT c.id, c.full_name, c.email, c.phone, c.created_at FROM customers c
+    WHERE NOT EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id)`).all()
+  const subs = db.prepare('SELECT id, email, created_at FROM subscribers').all()
+  const subscribed = new Set(subs.map((r) => r.email))
+  const accountEmails = new Set(db.prepare('SELECT email FROM customers').all().map((r) => r.email))
+  return [
+    ...members.map((m) => ({ key: `m-${m.id}`, type: 'member', name: m.full_name, email: m.email, phone: m.phone, newsletter: subscribed.has(m.email), joined: m.created_at })),
+    ...subs.filter((r) => !accountEmails.has(r.email)).map((r) => ({ key: `s-${r.id}`, type: 'subscriber', name: '', email: r.email, phone: '', newsletter: true, joined: r.created_at })),
+  ].sort((a, b) => (a.joined < b.joined ? 1 : -1))
+}
+
+app.get('/api/admin/subscribers', requireAdmin, (req, res) => res.json(subscriberRows()))
+
+// Numbers and chart data for the dashboard home page. Days are counted in Malaysia time (UTC+8).
+app.get('/api/admin/stats', requireAdmin, (req, res) => {
+  const DAY = 86400000
+  const local = (s) => new Date(new Date(String(s).replace(' ', 'T') + 'Z').getTime() + 8 * 3600000) // UTC fields = Malaysia time
+  const dayNo = (d) => Math.floor(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) / DAY)
+  const nowL = new Date(Date.now() + 8 * 3600000)
+  const today = dayNo(nowL)
+  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+  const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+  const dayLabel = (n) => { const d = new Date(n * DAY); return `${d.getUTCDate()} ${MON[d.getUTCMonth()]}` }
+
+  const all = db.prepare('SELECT id, customer_id, total, status, created_at FROM orders').all().map((o) => ({ ...o, d: local(o.created_at) }))
+  const counted = all.filter((o) => o.status !== 'cancelled')
+
+  const week = Array.from({ length: 7 }, (_, i) => { const n = today - 6 + i; return { label: DOW[new Date(n * DAY).getUTCDay()], hint: dayLabel(n), value: 0, n } })
+  const month = Array.from({ length: 4 }, (_, j) => ({ label: dayLabel(today - (7 * (4 - j) - 1)), hint: `${dayLabel(today - (7 * (4 - j) - 1))} - ${dayLabel(today - 7 * (3 - j))}`, value: 0 }))
+  const year = Array.from({ length: 12 }, (_, k) => { const d = new Date(Date.UTC(nowL.getUTCFullYear(), nowL.getUTCMonth() - (11 - k), 1)); return { label: MON[d.getUTCMonth()], hint: `${MON[d.getUTCMonth()]} ${d.getUTCFullYear()}`, value: 0, y: d.getUTCFullYear(), m: d.getUTCMonth() } })
+  const thisYear = nowL.getUTCFullYear()
+  const ordersThis = Array(12).fill(0), ordersLast = Array(12).fill(0)
+
+  for (const o of counted) {
+    const n = dayNo(o.d), diff = today - n
+    const w = week.find((x) => x.n === n); if (w) w.value += o.total
+    if (diff >= 0 && diff < 28) month[3 - Math.floor(diff / 7)].value += o.total
+    const y = year.find((x) => x.y === o.d.getUTCFullYear() && x.m === o.d.getUTCMonth()); if (y) y.value += o.total
+    if (o.d.getUTCFullYear() === thisYear) ordersThis[o.d.getUTCMonth()]++
+    else if (o.d.getUTCFullYear() === thisYear - 1) ordersLast[o.d.getUTCMonth()]++
+  }
+  const round = (a) => a.map(({ label, hint, value }) => ({ label, hint, value: Math.round(value * 100) / 100 }))
+
+  const statusCounts = Object.fromEntries(STATUSES.map((s) => [s, 0]))
+  for (const o of all) statusCounts[o.status]++
+
+  const rows = subscriberRows()
+  res.json({
+    revenue: Math.round(counted.reduce((t, o) => t + o.total, 0) * 100) / 100,
+    orderCount: all.length,
+    pending: statusCounts.pending,
+    customers: db.prepare('SELECT COUNT(DISTINCT customer_id) AS n FROM orders').get().n,
+    members: rows.filter((r) => r.type === 'member').length,
+    subscribers: rows.filter((r) => r.type === 'subscriber').length,
+    lowStock: db.prepare('SELECT COUNT(*) AS n FROM products WHERE stock <= 5').get().n,
+    earnings: { week: round(week), month: round(month), year: round(year) },
+    orders: { labels: MON, thisYear: ordersThis, lastYear: ordersLast, thisYearLabel: String(thisYear), lastYearLabel: String(thisYear - 1) },
+    statusCounts,
+    topCustomers: db.prepare(`SELECT c.full_name AS name, COUNT(o.id) AS orders, ROUND(SUM(o.total), 2) AS total FROM orders o JOIN customers c ON c.id = o.customer_id
+      WHERE o.status != 'cancelled' GROUP BY c.id ORDER BY total DESC LIMIT 4`).all(),
+    recentOrders: db.prepare(`SELECT o.id, o.total, o.status, o.created_at, c.full_name AS customer FROM orders o JOIN customers c ON c.id = o.customer_id ORDER BY o.id DESC LIMIT 5`).all()
+      .map((o) => ({ ...o, number: orderNumber(o.id) })),
+  })
 })
 
 app.use('/api', (req, res) => bad(res, 'Not found.', 404))

@@ -17,7 +17,7 @@ function ProductForm({ initial, onSave, onCancel }) {
     try { await onSave(f) } catch (x) { setErr(x.message) }
   }
   return (
-    <form onSubmit={submit} className="mt-6 grid gap-4 bg-white p-6 md:grid-cols-2">
+    <form onSubmit={submit} className="mt-6 grid gap-4 rounded-3xl border border-neutral-200 bg-white p-6 text-black md:grid-cols-2">
       <h2 className="text-lg font-medium md:col-span-2">{initial.id ? 'Edit product' : 'Add product'}</h2>
       <label className="text-sm font-medium">Name<input required className={input} value={f.name} onChange={set('name')} /></label>
       <label className="text-sm font-medium">Category
@@ -60,15 +60,15 @@ export default function AdminProducts() {
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-2xl font-medium">Products <span className="text-base font-normal text-neutral-500">({data?.length ?? 0})</span></h1>
+        <h1 className="text-3xl font-semibold">Products <span className="text-base font-normal text-neutral-500">({data?.length ?? 0})</span></h1>
         <div className="flex gap-3">
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search products" aria-label="Search products" className="w-56 border border-neutral-300 bg-white px-3 py-2 text-sm" />
-          <button className="btn !px-5 !py-2.5" onClick={() => setEditing(blank)}>Add product</button>
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search products" aria-label="Search products" className="w-56 rounded-full border border-neutral-300 bg-white px-4 py-2 text-sm text-black" />
+          <button className="rounded-full bg-black px-5 py-2.5 text-sm font-medium text-white hover:bg-neutral-700" onClick={() => setEditing(blank)}>Add product</button>
         </div>
       </div>
       {error && <p className="mt-4 text-red-600" role="alert">{error}</p>}
       {editing && <ProductForm key={editing.id || 'new'} initial={editing} onSave={save} onCancel={() => setEditing(null)} />}
-      <div className="mt-6 overflow-x-auto bg-white">
+      <div className="mt-6 overflow-x-auto rounded-3xl border border-neutral-200 bg-white text-black">
         <table className="w-full text-left text-sm">
           <thead className="border-b border-neutral-200 text-neutral-500"><tr>{['', 'Name', 'Category', 'Price', 'Stock', ''].map((h, i) => <th key={i} className="px-4 py-3 font-medium">{h}</th>)}</tr></thead>
           <tbody>

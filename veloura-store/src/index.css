@@ -1,6 +1,9 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* Admin dashboard accent colour. Change these two lines to re-colour the whole dashboard. */
+:root { --accent: #7cc9f2; --accent-deep: #4aa8e0; }
 body { @apply font-sans text-black bg-white antialiased; }
 .eyebrow { @apply text-xs font-medium tracking-wide; }
 .btn { @apply inline-flex items-center justify-center bg-black px-8 py-3.5 text-sm font-medium text-white transition hover:bg-neutral-700; }

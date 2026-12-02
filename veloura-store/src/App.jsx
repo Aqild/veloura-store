@@ -15,6 +15,8 @@ import AdminLayout from './pages/admin/AdminLayout'
 import AdminProducts from './pages/admin/AdminProducts'
 import AdminOrders from './pages/admin/AdminOrders'
 import AdminCustomers from './pages/admin/AdminCustomers'
+import AdminDashboard from './pages/admin/AdminDashboard'
+import AdminSubscribers from './pages/admin/AdminSubscribers'
 
 function Shell() {
   return (<><Header /><main><Outlet /></main><Footer /></>)
@@ -39,11 +41,13 @@ export default function App() {
       </Route>
       <Route path="/admin/login" element={<AdminLogin />} />
       <Route path="/admin" element={<AdminLayout />}>
-        <Route index element={<Navigate to="/admin/products" replace />} />
+        <Route index element={<Navigate to="/admin/dashboard" replace />} />
+        <Route path="dashboard" element={<AdminDashboard />} />
         <Route path="products" element={<AdminProducts />} />
         <Route path="orders" element={<AdminOrders />} />
         <Route path="customers" element={<AdminCustomers />} />
-        <Route path="*" element={<Navigate to="/admin/products" replace />} />
+        <Route path="subscribers" element={<AdminSubscribers />} />
+        <Route path="*" element={<Navigate to="/admin/dashboard" replace />} />
       </Route>
     </Routes>
   )
