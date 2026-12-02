@@ -36,6 +36,7 @@ app.get('/api/health', (req, res) => res.json({
   adminPasswordSet: Boolean(process.env.ADMIN_PASSWORD),
   adminPasswordLength: String(process.env.ADMIN_PASSWORD || '').trim().length,
   adminCount: db.prepare('SELECT COUNT(*) AS n FROM admins').get().n,
+  adminUsernameHint: (() => { const e = db.prepare('SELECT email FROM admins LIMIT 1').get()?.email || ''; return e ? e.slice(0, 2) + '***' + e.slice(e.indexOf('@')) + ' (' + e.length + ' characters)' : '' })(),
 }))
 
 // ---------- public: products ----------
@@ -180,7 +181,8 @@ app.get('/api/orders/:id', requireCustomer, async (req, res) => {
 // ---------- admin ----------
 app.post('/api/admin/login', (req, res) => {
   const a = db.prepare('SELECT * FROM admins WHERE email = ?').get(str(req.body.email).toLowerCase())
-  if (!a || !bcrypt.compareSync(String(req.body.password || '').trim(), a.password_hash)) return bad(res, 'Wrong email or password.', 401)
+  if (!a) return bad(res, 'Username not found. Use the ADMIN_EMAIL value from Render.', 401)
+  if (!bcrypt.compareSync(String(req.body.password || '').trim(), a.password_hash)) return bad(res, 'Username is correct but the password is wrong. Use the ADMIN_PASSWORD value from Render.', 401)
   res.json({ token: sign({ role: 'admin', id: a.id }), email: a.email })
 })
 
