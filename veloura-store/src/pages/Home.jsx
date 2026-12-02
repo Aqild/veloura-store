@@ -23,7 +23,30 @@ export default function Home() {
   const others = products.filter((p) => p.category !== 'perfume').slice(0, 8)
   return (
     <>
-      <HeroCarousel />
+      {/* Desktop carousel (unchanged) */}
+      <div className="hidden md:block">
+        <HeroCarousel />
+      </div>
+
+      {/* Mobile hero: one photo + centered button */}
+      <section className="relative md:hidden">
+        <Img
+          src={siteImages.heroMobile}
+          alt="Tender Chaos collection"
+          className="block h-auto w-full"
+        />
+        <div className="absolute inset-0 flex flex-col items-center justify-end gap-3 pb-10 text-center">
+          <p className="text-sm tracking-[0.08em] text-white [text-shadow:0_1px_4px_rgba(0,0,0,0.4)]">
+            DAILY ATTENTION
+          </p>
+          <Link
+            to="/shop"
+            className="border border-[#1a2a6c] bg-white px-7 py-3 text-[13px] tracking-[0.1em] text-neutral-900"
+          >
+            SHOP ONLINE NOW
+          </Link>
+        </div>
+      </section>
 
       <section className="mx-auto mt-4 grid max-w-[1600px] gap-4 px-4 md:grid-cols-2 md:px-8">
         <Banner to="/shop?cat=perfume&gender=men" image={siteImages.menBanner} title="My Pick" cta="Shop men" />

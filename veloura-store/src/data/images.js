@@ -15,6 +15,7 @@ export const siteImages = {
   menBanner: '/images/products/ocean-vantage-1.webp',
   womenBanner: '/images/products/bandana-1.webp',
   wideBanner: '/images/wide-banner-1.webp',
+  heroMobile: '/images/hero-mobile-1.webp',
 }
 
 // Shown automatically when a picture file is missing, so you never see a broken image
