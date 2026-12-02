@@ -9,10 +9,12 @@
 //  or replace the files in public/images/products/.
 // =====================================================================
 export const siteImages = {
-  hero: '/images/hero.webp',
-  menBanner: '/images/banner-men.webp',
-  womenBanner: '/images/banner-women.webp',
-  wideBanner: '/images/banner-wide.webp',
+  hero: '/images/perfume-hero-1.webp',
+  heroBags: '/images/bag-hero-2.webp',
+  heroTees: '/images/tees-hero-1.webp',
+  menBanner: '/images/products/ocean-vantage-1.webp',
+  womenBanner: '/images/products/bandana-1.webp',
+  wideBanner: '/images/wide-banner-1.webp',
 }
 
 // Shown automatically when a picture file is missing, so you never see a broken image
