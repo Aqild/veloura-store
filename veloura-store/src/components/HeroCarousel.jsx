@@ -16,13 +16,13 @@ const slides = [
     image: siteImages.heroBags,
     title: 'Carry the Veloura look.',
     button: 'Shop bags',
-    to: '/shop',
+    to: '/shop?cat=bags',
   },
   {
     image: siteImages.heroTees,
     title: 'Wear it. Live in it.',
     button: 'Shop tees',
-    to: '/shop',
+    to: '/shop?cat=t-shirts',
   },
 ]
 
