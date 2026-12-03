@@ -4,7 +4,7 @@ import { Instagram, Facebook, Youtube, Plus } from 'lucide-react'
 import { api } from '../api'
 
 const info = {
-  'Shipping & returns': 'Flat RM 8.00 shipping across Malaysia. Delivery takes 2-4 working days. Unopened items can be returned within 7 days.',
+  'Shipping & returns': 'Flat Rate: RM 8.00 shipping across Malaysia. Delivery takes 2-4 working days. Unopened items can be returned within 7 days.',
   'About Veloura': 'Veloura is a minimalist label for perfume, bags, t-shirts and accessories. More than a fragrance, a feeling.',
 }
 

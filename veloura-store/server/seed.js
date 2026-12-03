@@ -8,19 +8,19 @@ const IMG = '/images/products'
 const sizes = ['S', 'M', 'L', 'XL']
 
 const perfumeText = (name, who) =>
-  `${name} Eau de Parfum for ${who}. A 150 ml bottle from the Veloura fragrance collection: more than a fragrance, a feeling.`
+  `${name} Eau de Parfum for ${who}. A 100 ml bottle from the Veloura fragrance collection: more than a fragrance, a feeling.`
 
 // Launch catalog from the PRD: 20 products
 // Photos: put your own file in public/images/products/ and use the same name (or edit the product in the admin dashboard).
 const catalog = [
-  // 10 perfumes, 150 ml, RM 120, stock 50
+  // 10 perfumes, 100 ml, RM 120, stock 50
   ...[
     ['Amber Charm', 'men'], ['Noir Legacy', 'men'], ['Ocean Vantage', 'men'], ['Rouge Intense', 'men'], ['Vetiver Edge', 'men'],
-    ['Rosé Embrace', 'women'], ['Golden Allure', 'women'], ['Velvet Bloom', 'women'], ['Pure Éclat', 'women'], ['Rouge Désir', 'women'],
+    ['Rosé Embrace', 'women'], ['Golden Allure', 'women'], ['Velvet Bloom', 'women'], ['Pure Éclat', 'women'], ['Rouge Désire', 'women'],
   ].map(([name, gender]) => {
     const slug = slugify(name)
     return {
-      name, gender, category: 'perfume', price: 120, stock: 50, options: ['150 ml'],
+      name, gender, category: 'perfume', price: 120, stock: 50, options: ['100 ml'],
       images: [`${IMG}/${slug}-1.webp`, `${IMG}/${gender}-group.webp`],
       description: perfumeText(name, gender),
     }
@@ -31,11 +31,15 @@ const catalog = [
     images: [`${IMG}/${slugify(name)}-1.webp`, `${IMG}/${slugify(name)}-2.webp`],
     description: `${name} with the Veloura mark. Clean lines, roomy and made for every day.`,
   })),
-  // 2 t-shirts, RM 120, stock 30, sizes S-XL
+  // 4 t-shirts, RM 120, stock 30, sizes S-XL
   { name: 'Veloura Crop Tee', gender: 'women', category: 't-shirts', price: 120, stock: 30, options: sizes,
-    images: [`${IMG}/crop-tee-1.webp`, `${IMG}/crop-tee-2.webp`], description: 'Cropped cotton tee for women with a soft, structured feel.' },
+    images: [`${IMG}/crop-tee-brown-1.webp`, `${IMG}/crop-tee-brown-2.webp`], description: 'Cropped cotton tee for women with a soft, structured feel.' },
+  { name: 'Veloura Crop Tee', gender: 'men', category: 't-shirts', price: 120, stock: 30, options: sizes,
+    images: [`${IMG}/crop-tee-black-1.webp`, `${IMG}/crop-tee-black-2.webp`], description: 'Cropped cotton tee for men with a soft, structured feel.' },
+    { name: 'Veloura Boxy Tee', gender: 'women', category: 't-shirts', price: 120, stock: 30, options: sizes,
+    images: [`${IMG}/boxy-tee-black-1.webp`, `${IMG}/boxy-tee-black-2.webp`], description: 'Boxy-fit heavyweight cotton tee for women.' },
   { name: 'Veloura Boxy Tee', gender: 'men', category: 't-shirts', price: 120, stock: 30, options: sizes,
-    images: [`${IMG}/boxy-tee-1.webp`, `${IMG}/boxy-tee-2.webp`], description: 'Boxy-fit heavyweight cotton tee for men.' },
+    images: [`${IMG}/boxy-tee-brown-1.webp`, `${IMG}/boxy-tee-brown-2.webp`], description: 'Boxy-fit heavyweight cotton tee for men.' },
   // accessories, stock 30 each
   { name: 'Veloura Socks (Black)', category: 'accessories', price: 20, stock: 30, options: [],
     images: [`${IMG}/socks-black-1.webp`], description: 'Soft ribbed socks with the Veloura mark.' },
